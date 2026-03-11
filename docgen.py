@@ -602,10 +602,26 @@ def _replace_articles(doc, all_articles):
         last_inserted = title_para
 
         # ── Body paragraphs (Normal style, JUSTIFY) ──
-        for para_text in body_paragraphs:
+        # Each paragraph is either a plain string (legacy) or a list of
+        # rich-text segments: [{"text": str, "bold": bool}, ...]
+        for para_data in body_paragraphs:
             body_para = _insert_paragraph_after(doc, last_inserted, "Normal")
             body_para.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
             body_para.paragraph_format.first_line_indent = BODY_FIRST_INDENT
-            run = body_para.add_run(para_text)
-            set_run_font(run, ea_font=FONT_BODY_EA, latin_font=FONT_BODY_LATIN)
+
+            if isinstance(para_data, str):
+                # Legacy plain-text format
+                run = body_para.add_run(para_data)
+                set_run_font(run, ea_font=FONT_BODY_EA, latin_font=FONT_BODY_LATIN)
+            else:
+                # Rich-text segments with bold info
+                for seg in para_data:
+                    run = body_para.add_run(seg["text"])
+                    set_run_font(
+                        run,
+                        ea_font=FONT_BODY_EA,
+                        latin_font=FONT_BODY_LATIN,
+                        bold=seg.get("bold", False) or None,
+                    )
+
             last_inserted = body_para

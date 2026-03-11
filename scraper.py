@@ -278,10 +278,56 @@ def extract_article_titles(content_html: str) -> list[str]:
     return title_lines
 
 
-def extract_body_paragraphs(content_html: str, source_footnote: str = "") -> list[str]:
+def _parse_segments(element) -> list[dict]:
+    """
+    Walk an element's children and return a list of text segments,
+    each with {"text": str, "bold": bool}.
+    """
+    from bs4 import NavigableString
+
+    segments = []
+    for child in element.children:
+        if isinstance(child, NavigableString):
+            t = re.sub(r"\s+", " ", str(child))
+            if t:
+                segments.append({"text": t, "bold": False})
+        elif child.name in ("strong", "b"):
+            t = re.sub(r"\s+", " ", child.get_text())
+            if t:
+                segments.append({"text": t, "bold": True})
+        else:
+            # Recurse into other inline elements (span, a, etc.)
+            # and inherit bold if the parent is <strong>/<b>
+            segments.extend(_parse_segments(child))
+
+    return segments
+
+
+def _merge_segments(segments: list[dict]) -> list[dict]:
+    """Merge consecutive segments with the same bold flag."""
+    if not segments:
+        return []
+    merged = [dict(segments[0])]
+    for seg in segments[1:]:
+        if seg["bold"] == merged[-1]["bold"]:
+            merged[-1]["text"] += seg["text"]
+        else:
+            merged.append(dict(seg))
+    # Strip leading/trailing whitespace on the overall text
+    if merged:
+        merged[0]["text"] = merged[0]["text"].lstrip()
+        merged[-1]["text"] = merged[-1]["text"].rstrip()
+    return [s for s in merged if s["text"].strip()]
+
+
+def extract_body_paragraphs(content_html: str, source_footnote: str = "") -> list[list[dict]]:
     """
     Extract body paragraphs (non-title, non-image) from article HTML.
     Strips the source/footnote text from the beginning of the first body paragraph.
+
+    Returns list of paragraphs, where each paragraph is a list of segments:
+        [{"text": str, "bold": bool}, ...]
+    A plain paragraph has a single segment with bold=False.
     """
     if not content_html:
         return []
@@ -301,20 +347,25 @@ def extract_body_paragraphs(content_html: str, source_footnote: str = "") -> lis
             continue
 
         if is_centered and not found_body:
-            # Still in title section
             continue
 
         found_body = True
 
-        # Strip the source/footnote text from the beginning of the first body paragraph
+        segments = _merge_segments(_parse_segments(p))
+        if not segments:
+            continue
+
+        # Strip the source/footnote text from the first body paragraph
         if not body_paragraphs and source_footnote:
-            # Remove the source prefix (e.g., "新华社北京1月20日电 ")
-            if text.startswith(source_footnote):
-                text = text[len(source_footnote):].lstrip()
-                if not text:
+            first_text = segments[0]["text"]
+            if first_text.startswith(source_footnote):
+                segments[0]["text"] = first_text[len(source_footnote):].lstrip()
+                if not segments[0]["text"]:
+                    segments.pop(0)
+                if not segments:
                     continue
 
-        body_paragraphs.append(text)
+        body_paragraphs.append(segments)
 
     return body_paragraphs
 
