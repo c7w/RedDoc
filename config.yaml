@@ -1,0 +1,23 @@
+# RedDoc 配置文件
+
+# 日期范围 (包含首尾日期)
+date_range:
+  start: "2026-01-20"
+  end: "2026-01-24"
+
+# 输出文件名 (留空则自动用日期范围命名)
+output_filename: ""
+
+# 需要抓取的栏目 (可选择性开关)
+categories:
+  重要活动: true
+  重要会议: true
+  重要讲话: true
+  重要文章: true
+  出国访问: true
+  指示批示: true
+  函电贺词: true
+  命令: true
+
+# 请求间隔 (秒, 防止请求过快)
+request_delay: 0.5

@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RedDoc - 第一议题文档生成</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
+  <style>
+    [v-cloak] { display: none; }
+    .sortable-ghost { opacity: 0.4; background: #fef2f2 !important; }
+    .sortable-chosen { box-shadow: 0 4px 12px rgba(0,0,0,0.15); }
+    .sortable-drag { opacity: 0.9; }
+    .fade-enter-active, .fade-leave-active { transition: opacity 0.2s ease; }
+    .fade-enter-from, .fade-leave-to { opacity: 0; }
+    .step-line::before {
+      content: '';
+      position: absolute;
+      left: 50%;
+      top: 100%;
+      width: 2px;
+      height: 2rem;
+      background: #e5e7eb;
+      transform: translateX(-50%);
+    }
+    .cat-badge {
+      font-size: 0.65rem;
+      padding: 1px 6px;
+      border-radius: 9999px;
+      white-space: nowrap;
+    }
+    .pool-item { cursor: pointer; transition: all 0.15s ease; }
+    .pool-item:hover { background: #fef2f2; }
+    .selected-item { cursor: grab; }
+    .selected-item:active { cursor: grabbing; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
+    .btn-primary {
+      background: #dc2626;
+      color: white;
+      transition: background 0.15s;
+    }
+    .btn-primary:hover { background: #b91c1c; }
+    .btn-primary:disabled { background: #9ca3af; cursor: not-allowed; }
+    .btn-outline {
+      border: 1px solid #d1d5db;
+      color: #374151;
+      transition: all 0.15s;
+    }
+    .btn-outline:hover { background: #f9fafb; border-color: #9ca3af; }
+    input[type="date"], input[type="text"] {
+      border: 1px solid #d1d5db;
+      border-radius: 0.375rem;
+      padding: 0.375rem 0.75rem;
+      font-size: 0.875rem;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    input:focus { border-color: #dc2626; box-shadow: 0 0 0 2px rgba(220,38,38,0.1); }
+  </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+
+<div id="app" v-cloak class="max-w-7xl mx-auto px-4 py-6">
+
+  <!-- Header -->
+  <header class="flex items-center justify-between mb-8">
+    <div>
+      <h1 class="text-2xl font-bold text-gray-900">第一议题</h1>
+      <p class="text-sm text-gray-500 mt-0.5">第一议题 · 学习参考资料文档生成系统</p>
+    </div>
+    <div class="flex items-center gap-3">
+      <span class="text-xs text-gray-400">v1.0</span>
+    </div>
+  </header>
+
+  <!-- Steps indicator -->
+  <div class="flex items-center justify-center gap-0 mb-8">
+    <template v-for="(s, i) in steps" :key="i">
+      <div class="flex items-center cursor-pointer" @click="currentStep = i">
+        <div class="flex items-center gap-2 px-4 py-2 rounded-full transition-all"
+             :class="currentStep === i ? 'bg-red-600 text-white' : (i < currentStep ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-400')">
+          <span class="w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold"
+                :class="i < currentStep ? 'bg-green-500 text-white' : ''">
+            <template v-if="i < currentStep">&#10003;</template>
+            <template v-else>{{ i + 1 }}</template>
+          </span>
+          <span class="text-sm font-medium">{{ s }}</span>
+        </div>
+      </div>
+      <div v-if="i < steps.length - 1" class="w-12 h-px bg-gray-300 mx-1"></div>
+    </template>
+  </div>
+
+  <!-- ═══════════ STEP 1: Select Articles ═══════════ -->
+  <div v-show="currentStep === 0">
+    <!-- Date range controls -->
+    <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-4 mb-4">
+      <div class="flex items-center gap-4 flex-wrap">
+        <div class="flex items-center gap-2">
+          <label class="text-sm font-medium text-gray-700">起始日期</label>
+          <input type="date" v-model="startDate">
+        </div>
+        <div class="flex items-center gap-2">
+          <label class="text-sm font-medium text-gray-700">结束日期</label>
+          <input type="date" v-model="endDate">
+        </div>
+        <button class="btn-primary px-4 py-2 rounded-lg text-sm font-medium"
+                :disabled="fetching || !startDate || !endDate"
+                @click="fetchArticles">
+          <span v-if="fetching">获取中...</span>
+          <span v-else>获取文章</span>
+        </button>
+        <span v-if="fetchTime" class="text-xs text-gray-400">
+          耗时 {{ fetchTime }}s · 共 {{ totalPoolCount }} 篇
+        </span>
+      </div>
+    </div>
+
+    <!-- Two-column layout -->
+    <div class="grid grid-cols-2 gap-4" style="min-height: 500px;">
+
+      <!-- Left: Article pool -->
+      <div class="bg-white rounded-lg shadow-sm border border-gray-200 flex flex-col">
+        <div class="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
+          <h3 class="text-sm font-semibold text-gray-700">可选文章</h3>
+          <div class="flex items-center gap-2">
+            <input type="text" v-model="poolSearch" placeholder="搜索标题..."
+                   class="text-xs w-40">
+            <button class="btn-outline px-2 py-1 rounded text-xs" @click="addAllFiltered"
+                    title="添加当前筛选的全部文章">全部添加</button>
+          </div>
+        </div>
+        <div class="overflow-y-auto flex-1" style="max-height: 600px;">
+          <div v-if="!poolArticles.length" class="p-8 text-center text-gray-400 text-sm">
+            请先选择日期范围并点击「获取文章」
+          </div>
+          <template v-for="cat in categoryOrder" :key="cat">
+            <div v-if="filteredPool(cat).length">
+              <div class="sticky top-0 bg-gray-50 px-4 py-1.5 text-xs font-semibold text-gray-500 border-b border-gray-100 flex items-center justify-between">
+                <span>{{ cat }} ({{ filteredPool(cat).length }})</span>
+                <button class="text-red-500 hover:text-red-700 text-xs" @click="addCategory(cat)">+全部</button>
+              </div>
+              <div v-for="art in filteredPool(cat)" :key="art.id"
+                   class="pool-item px-4 py-2 border-b border-gray-50 flex items-center gap-2"
+                   @click="addToSelected(art)">
+                <span class="flex-1 text-sm text-gray-800 leading-snug">{{ art.title }}</span>
+                <span class="text-xs text-gray-400 shrink-0">{{ formatDate(art.date) }}</span>
+                <span class="cat-badge shrink-0"
+                      :style="{ background: catColor(art.category) + '20', color: catColor(art.category) }">
+                  {{ art.category }}
+                </span>
+              </div>
+            </div>
+          </template>
+        </div>
+      </div>
+
+      <!-- Right: Selected articles (sortable) -->
+      <div class="bg-white rounded-lg shadow-sm border border-gray-200 flex flex-col">
+        <div class="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
+          <h3 class="text-sm font-semibold text-gray-700">
+            已选文章
+            <span class="font-normal text-gray-400">({{ selectedArticles.length }} 篇，拖拽排序)</span>
+          </h3>
+          <button v-if="selectedArticles.length" class="text-xs text-gray-400 hover:text-red-500"
+                  @click="selectedArticles = []">清空</button>
+        </div>
+        <div ref="selectedList" class="overflow-y-auto flex-1" style="max-height: 600px;">
+          <div v-if="!selectedArticles.length" class="p-8 text-center text-gray-400 text-sm">
+            从左侧点击文章添加，拖拽调整顺序
+          </div>
+          <div v-for="(art, idx) in selectedArticles" :key="art.id"
+               class="selected-item px-4 py-2.5 border-b border-gray-100 flex items-center gap-2 bg-white hover:bg-red-50/30"
+               :data-id="art.id">
+            <span class="w-6 h-6 rounded-full bg-red-100 text-red-700 flex items-center justify-center text-xs font-bold shrink-0">
+              {{ idx + 1 }}
+            </span>
+            <span class="flex-1 text-sm text-gray-800 leading-snug">{{ art.title }}</span>
+            <span class="text-xs text-gray-400 shrink-0">{{ formatDate(art.date) }}</span>
+            <span class="cat-badge shrink-0"
+                  :style="{ background: catColor(art.category) + '20', color: catColor(art.category) }">
+              {{ art.category }}
+            </span>
+            <button class="ml-1 w-5 h-5 flex items-center justify-center rounded-full text-gray-300 hover:text-red-500 hover:bg-red-50 text-xs"
+                    @click.stop="removeSelected(idx)">&#10005;</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="mt-4 flex justify-end">
+      <button class="btn-primary px-6 py-2 rounded-lg text-sm font-medium"
+              :disabled="!selectedArticles.length"
+              @click="currentStep = 1">
+        下一步: 配置信息 &rarr;
+      </button>
+    </div>
+  </div>
+
+  <!-- ═══════════ STEP 2: Configuration ═══════════ -->
+  <div v-show="currentStep === 1">
+    <div class="max-w-xl mx-auto">
+      <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
+        <h3 class="text-lg font-semibold text-gray-800 mb-4">尾页配置</h3>
+        <p class="text-sm text-gray-500 mb-6">设置文档末页的审核信息，保存后下次自动加载。</p>
+
+        <div class="space-y-4">
+          <div class="flex items-center gap-4">
+            <label class="w-24 text-sm font-medium text-gray-700 text-right">审核</label>
+            <input type="text" v-model="config.reviewer" class="flex-1" placeholder="审核人姓名">
+          </div>
+          <div class="flex items-center gap-4">
+            <label class="w-24 text-sm font-medium text-gray-700 text-right">责任编辑</label>
+            <input type="text" v-model="config.editors" class="flex-1" placeholder="编辑姓名 (多人空格分隔)">
+          </div>
+          <div class="flex items-center gap-4">
+            <label class="w-24 text-sm font-medium text-gray-700 text-right">网站</label>
+            <input type="text" v-model="config.website" class="flex-1" placeholder="网站地址">
+          </div>
+          <div class="flex items-center gap-4">
+            <label class="w-24 text-sm font-medium text-gray-700 text-right">联系电话</label>
+            <input type="text" v-model="config.phone" class="flex-1" placeholder="电话号码">
+          </div>
+        </div>
+
+        <div class="mt-6 flex items-center gap-3">
+          <button class="btn-outline px-4 py-2 rounded-lg text-sm" @click="saveConfig">
+            <span v-if="configSaved">&#10003; 已保存</span>
+            <span v-else>保存配置</span>
+          </button>
+          <span v-if="configSaved" class="text-xs text-green-600">配置已保存，下次自动加载</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="mt-6 flex justify-between max-w-xl mx-auto">
+      <button class="btn-outline px-6 py-2 rounded-lg text-sm" @click="currentStep = 0">
+        &larr; 上一步
+      </button>
+      <button class="btn-primary px-6 py-2 rounded-lg text-sm font-medium"
+              @click="currentStep = 2">
+        下一步: 生成文档 &rarr;
+      </button>
+    </div>
+  </div>
+
+  <!-- ═══════════ STEP 3: Generate ═══════════ -->
+  <div v-show="currentStep === 2">
+    <div class="max-w-2xl mx-auto">
+      <!-- Summary -->
+      <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-6 mb-4">
+        <h3 class="text-lg font-semibold text-gray-800 mb-4">生成预览</h3>
+
+        <div class="grid grid-cols-2 gap-4 text-sm mb-4">
+          <div>
+            <span class="text-gray-500">日期范围：</span>
+            <span class="font-medium">{{ startDate }} ~ {{ endDate }}</span>
+          </div>
+          <div>
+            <span class="text-gray-500">文章数量：</span>
+            <span class="font-medium">{{ selectedArticles.length }} 篇</span>
+          </div>
+          <div>
+            <span class="text-gray-500">审核：</span>
+            <span class="font-medium">{{ config.reviewer || '-' }}</span>
+          </div>
+          <div>
+            <span class="text-gray-500">责任编辑：</span>
+            <span class="font-medium">{{ config.editors || '-' }}</span>
+          </div>
+        </div>
+
+        <div class="border border-gray-100 rounded-lg overflow-hidden">
+          <div class="bg-gray-50 px-3 py-1.5 text-xs font-semibold text-gray-500 border-b">文章顺序</div>
+          <div v-for="(art, idx) in selectedArticles" :key="art.id"
+               class="px-3 py-1.5 border-b border-gray-50 flex items-center gap-2 text-sm">
+            <span class="text-gray-400 font-mono text-xs w-5">{{ idx + 1 }}.</span>
+            <span class="flex-1 text-gray-800">{{ art.title }}</span>
+            <span class="text-xs text-gray-400">{{ formatDate(art.date) }}</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Generate button -->
+      <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-6 text-center">
+        <button class="btn-primary px-8 py-3 rounded-lg text-base font-bold"
+                :disabled="generating"
+                @click="generateDoc">
+          <span v-if="generating">
+            <svg class="animate-spin -ml-1 mr-2 h-4 w-4 text-white inline" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+            正在生成文档...
+          </span>
+          <span v-else>生成 Word 文档</span>
+        </button>
+
+        <div v-if="generateError" class="mt-4 text-sm text-red-600 bg-red-50 rounded-lg px-4 py-2">
+          {{ generateError }}
+        </div>
+
+        <div v-if="downloadUrl" class="mt-4">
+          <div class="text-green-600 font-medium mb-2">&#10003; 文档生成成功！</div>
+          <a :href="downloadUrl"
+             class="inline-flex items-center gap-2 bg-green-600 text-white px-6 py-2 rounded-lg text-sm font-medium hover:bg-green-700 transition-colors">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+            </svg>
+            下载 {{ downloadFilename }}
+          </a>
+          <p class="text-sm text-red-600 font-bold mt-3">提示：在 Word 中打开后按 Ctrl+A → F9 更新目录页码</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="mt-6 flex justify-start max-w-2xl mx-auto">
+      <button class="btn-outline px-6 py-2 rounded-lg text-sm" @click="currentStep = 1">
+        &larr; 上一步
+      </button>
+    </div>
+  </div>
+
+</div>
+
+<script>
+const { createApp, ref, computed, watch, onMounted, nextTick } = Vue;
+
+createApp({
+  setup() {
+    const steps = ['选择文章', '配置信息', '生成文档'];
+    const currentStep = ref(0);
+
+    // Category color mapping
+    const catColors = {
+      '重要活动': '#dc2626', '重要会议': '#ea580c', '重要讲话': '#d97706',
+      '重要文章': '#65a30d', '出国访问': '#0891b2', '指示批示': '#7c3aed',
+      '函电贺词': '#db2777', '命令': '#475569', '头条新闻': '#be123c',
+    };
+    const categoryOrder = [
+      '重要活动', '重要会议', '重要讲话', '重要文章',
+      '出国访问', '指示批示', '函电贺词', '命令', '头条新闻'
+    ];
+    const catColor = (cat) => catColors[cat] || '#6b7280';
+
+    // Step 1 state
+    const startDate = ref('');
+    const endDate = ref('');
+    const fetching = ref(false);
+    const fetchTime = ref(null);
+    const poolArticles = ref([]);
+    const selectedArticles = ref([]);
+    const poolSearch = ref('');
+    const selectedList = ref(null);
+    let sortableInstance = null;
+
+    const totalPoolCount = computed(() => poolArticles.value.length);
+
+    const filteredPool = (cat) => {
+      const search = poolSearch.value.toLowerCase();
+      const selectedIds = new Set(selectedArticles.value.map(a => a.id));
+      return poolArticles.value.filter(a =>
+        a.category === cat &&
+        !selectedIds.has(a.id) &&
+        (!search || a.title.toLowerCase().includes(search))
+      );
+    };
+
+    const formatDate = (d) => {
+      if (!d) return '';
+      const parts = d.split('-');
+      return `${parseInt(parts[1])}月${parseInt(parts[2])}日`;
+    };
+
+    async function fetchArticles() {
+      fetching.value = true;
+      fetchTime.value = null;
+      const t0 = Date.now();
+      try {
+        const resp = await fetch(`/api/fetch-articles?start_date=${startDate.value}&end_date=${endDate.value}`);
+        const data = await resp.json();
+        if (data.error) { alert(data.error); return; }
+        const all = [];
+        for (const cat of categoryOrder) {
+          if (data[cat]) {
+            for (const a of data[cat]) {
+              all.push({ ...a, category: cat });
+            }
+          }
+        }
+        poolArticles.value = all;
+        fetchTime.value = ((Date.now() - t0) / 1000).toFixed(1);
+      } catch (e) {
+        alert('获取失败: ' + e.message);
+      } finally {
+        fetching.value = false;
+      }
+    }
+
+    function addToSelected(art) {
+      if (selectedArticles.value.some(a => a.id === art.id)) return;
+      selectedArticles.value.push({ ...art });
+    }
+
+    function addCategory(cat) {
+      const items = filteredPool(cat);
+      for (const a of items) addToSelected(a);
+    }
+
+    function addAllFiltered() {
+      for (const cat of categoryOrder) {
+        const items = filteredPool(cat);
+        for (const a of items) addToSelected(a);
+      }
+    }
+
+    function removeSelected(idx) {
+      selectedArticles.value.splice(idx, 1);
+    }
+
+    function initSortable() {
+      if (sortableInstance) sortableInstance.destroy();
+      const el = selectedList.value;
+      if (!el) return;
+      sortableInstance = Sortable.create(el, {
+        animation: 150,
+        ghostClass: 'sortable-ghost',
+        chosenClass: 'sortable-chosen',
+        dragClass: 'sortable-drag',
+        handle: '.selected-item',
+        onEnd(evt) {
+          const arr = [...selectedArticles.value];
+          const [moved] = arr.splice(evt.oldIndex, 1);
+          arr.splice(evt.newIndex, 0, moved);
+          selectedArticles.value = arr;
+        },
+      });
+    }
+
+    // Step 2 state
+    const config = ref({ reviewer: '', editors: '', website: '', phone: '' });
+    const configSaved = ref(false);
+
+    async function loadConfig() {
+      try {
+        const resp = await fetch('/api/config');
+        const data = await resp.json();
+        config.value = { ...config.value, ...data };
+      } catch (e) { /* use defaults */ }
+    }
+
+    async function saveConfig() {
+      try {
+        await fetch('/api/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(config.value),
+        });
+        configSaved.value = true;
+        setTimeout(() => { configSaved.value = false; }, 2000);
+      } catch (e) {
+        alert('保存失败: ' + e.message);
+      }
+    }
+
+    // Step 3 state
+    const generating = ref(false);
+    const generateError = ref('');
+    const downloadUrl = ref('');
+    const downloadFilename = ref('');
+
+    async function generateDoc() {
+      generating.value = true;
+      generateError.value = '';
+      downloadUrl.value = '';
+      try {
+        const resp = await fetch('/api/generate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            articles: selectedArticles.value,
+            start_date: startDate.value,
+            end_date: endDate.value,
+            config: config.value,
+          }),
+        });
+        const data = await resp.json();
+        if (data.error) {
+          generateError.value = data.error;
+        } else {
+          downloadUrl.value = data.download_url;
+          downloadFilename.value = data.filename;
+        }
+      } catch (e) {
+        generateError.value = '生成失败: ' + e.message;
+      } finally {
+        generating.value = false;
+      }
+    }
+
+    onMounted(() => {
+      loadConfig();
+      // Set default dates (last week)
+      const today = new Date();
+      const lastWeek = new Date(today);
+      lastWeek.setDate(today.getDate() - 7);
+      endDate.value = today.toISOString().split('T')[0];
+      startDate.value = lastWeek.toISOString().split('T')[0];
+    });
+
+    watch(selectedList, (el) => {
+      if (el) nextTick(initSortable);
+    });
+
+    watch(selectedArticles, () => {
+      nextTick(() => {
+        if (selectedList.value && !sortableInstance) initSortable();
+      });
+    }, { deep: true });
+
+    return {
+      steps, currentStep, catColor, categoryOrder,
+      startDate, endDate, fetching, fetchTime, poolArticles,
+      selectedArticles, poolSearch, selectedList, totalPoolCount,
+      filteredPool, formatDate, fetchArticles,
+      addToSelected, addCategory, addAllFiltered, removeSelected,
+      config, configSaved, loadConfig, saveConfig,
+      generating, generateError, downloadUrl, downloadFilename, generateDoc,
+    };
+  },
+}).mount('#app');
+</script>
+
+</body>
+</html>
