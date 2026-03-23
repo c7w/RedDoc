@@ -38,6 +38,26 @@ PAGE_DATA_URL = "https://www.xuexi.cn/lgdata/e55ff0028ab0406e948cb0be9a8cae28.js
 HEADLINE_NEWS_URL = "https://www.xuexi.cn/lgdata/1crqb964p71.json"
 ARTICLE_DETAIL_URL = "https://boot-source.xuexi.cn/data/app/{article_id}.js?callback=callback"
 
+# Regex to match reporter credits at the end of text, e.g. （记者梅常伟）
+RE_REPORTER = re.compile(r"[（\(]\s*记者[^）\)]{1,30}[）\)]\s*$")
+
+
+def normalize_quotes(text: str) -> str:
+    """Replace half-width ASCII quotes with full-width Chinese quotes."""
+    result = []
+    open_dq = True
+    open_sq = True
+    for ch in text:
+        if ch == '"':
+            result.append("\u201c" if open_dq else "\u201d")
+            open_dq = not open_dq
+        elif ch == "'":
+            result.append("\u2018" if open_sq else "\u2019")
+            open_sq = not open_sq
+        else:
+            result.append(ch)
+    return "".join(result)
+
 
 def fetch_page_data() -> dict:
     """Fetch the main page data JSON containing all category articles."""
@@ -288,11 +308,11 @@ def _parse_segments(element) -> list[dict]:
     segments = []
     for child in element.children:
         if isinstance(child, NavigableString):
-            t = re.sub(r"\s+", " ", str(child))
+            t = normalize_quotes(re.sub(r"\s+", " ", str(child)))
             if t:
                 segments.append({"text": t, "bold": False})
         elif child.name in ("strong", "b"):
-            t = re.sub(r"\s+", " ", child.get_text())
+            t = normalize_quotes(re.sub(r"\s+", " ", child.get_text()))
             if t:
                 segments.append({"text": t, "bold": True})
         else:
@@ -366,6 +386,17 @@ def extract_body_paragraphs(content_html: str, source_footnote: str = "") -> lis
                     continue
 
         body_paragraphs.append(segments)
+
+    # Strip reporter credits from the last paragraph, e.g. （记者梅常伟）
+    if body_paragraphs:
+        last_seg = body_paragraphs[-1][-1]
+        cleaned = RE_REPORTER.sub("", last_seg["text"]).rstrip()
+        if cleaned:
+            last_seg["text"] = cleaned
+        else:
+            body_paragraphs[-1].pop()
+            if not body_paragraphs[-1]:
+                body_paragraphs.pop()
 
     return body_paragraphs
 

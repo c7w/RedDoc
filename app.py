@@ -30,6 +30,8 @@ OUTPUT_DIR = Path(__file__).parent / "output"
 OUTPUT_DIR.mkdir(exist_ok=True)
 
 DEFAULT_CONFIG = {
+    "period_number": "",
+    "total_period": "",
     "reviewer": "徐特威",
     "editors": "林萍 徐铭拥",
     "website": "www.dangjian.tsinghua.edu.cn",
@@ -191,10 +193,18 @@ def api_generate():
     articles_by_category = {"_ordered": enriched}
 
     # Generate output filename
-    output_filename = (
-        f"学习参考资料_{start_date.month}月{start_date.day}日"
-        f"-{end_date.month}月{end_date.day}日.docx"
-    )
+    period_num = config.get("period_number", "")
+    total_per = config.get("total_period", "")
+    if period_num and total_per:
+        output_filename = (
+            f"第一议题学习参考资料（{start_date.year}年第{period_num}期"
+            f"+总第{total_per}期）.docx"
+        )
+    else:
+        output_filename = (
+            f"学习参考资料_{start_date.month}月{start_date.day}日"
+            f"-{end_date.month}月{end_date.day}日.docx"
+        )
     output_path = str(OUTPUT_DIR / output_filename)
 
     generate_document(
@@ -204,6 +214,8 @@ def api_generate():
         output_path=output_path,
         preserve_order=True,
         last_page_config=config,
+        period_number=period_num,
+        total_period=total_per,
     )
 
     return jsonify({

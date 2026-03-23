@@ -202,10 +202,18 @@
   <div v-show="currentStep === 1">
     <div class="max-w-xl mx-auto">
       <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
-        <h3 class="text-lg font-semibold text-gray-800 mb-4">尾页配置</h3>
-        <p class="text-sm text-gray-500 mb-6">设置文档末页的审核信息，保存后下次自动加载。</p>
+        <h3 class="text-lg font-semibold text-gray-800 mb-4">文档配置</h3>
+        <p class="text-sm text-gray-500 mb-6">设置期数和尾页审核信息，保存后下次自动加载。</p>
 
         <div class="space-y-4">
+          <div class="flex items-center gap-4">
+            <label class="w-24 text-sm font-medium text-gray-700 text-right">当前期数</label>
+            <input type="text" v-model="config.period_number" class="w-24" placeholder="如：10">
+            <label class="text-sm font-medium text-gray-700">总期数</label>
+            <input type="text" v-model="config.total_period" class="w-24" placeholder="如：115">
+            <span class="text-xs text-gray-400">留空则用日期范围</span>
+          </div>
+          <hr class="border-gray-100">
           <div class="flex items-center gap-4">
             <label class="w-24 text-sm font-medium text-gray-700 text-right">审核</label>
             <input type="text" v-model="config.reviewer" class="flex-1" placeholder="审核人姓名">
@@ -439,7 +447,7 @@ createApp({
     }
 
     // Step 2 state
-    const config = ref({ reviewer: '', editors: '', website: '', phone: '' });
+    const config = ref({ period_number: '', total_period: '', reviewer: '', editors: '', website: '', phone: '' });
     const configSaved = ref(false);
 
     async function loadConfig() {

@@ -47,6 +47,56 @@ FONT_BODY_LATIN = "Times New Roman"
 SIZE_ARTICLE_TITLE = Pt(15)
 BODY_FIRST_INDENT = Cm(0.85)
 
+# Title line capacity: ~25 Chinese chars at 15pt within usable width 7483 twips
+TITLE_MAX_DISPLAY_WIDTH = 25
+_TITLE_BREAK_CHARS = set("，、；：。！？——…—")
+
+
+def _char_display_width(ch: str) -> float:
+    """Estimate character display width (Chinese=1, ASCII≈0.5)."""
+    if "\u4e00" <= ch <= "\u9fff" or "\u3000" <= ch <= "\u303f" or "\uff00" <= ch <= "\uffef":
+        return 1.0
+    return 0.5
+
+
+def _display_width(text: str) -> float:
+    return sum(_char_display_width(c) for c in text)
+
+
+def smart_split_title(title: str, max_width: float = TITLE_MAX_DISPLAY_WIDTH) -> list[str]:
+    """Split a long title into multiple lines at natural break points."""
+    if _display_width(title) <= max_width:
+        return [title]
+
+    best_pos = None
+    best_distance = float("inf")
+    half = max_width / 2
+    running_w = 0.0
+
+    for i, ch in enumerate(title):
+        running_w += _char_display_width(ch)
+        if running_w > max_width:
+            break
+        if ch in _TITLE_BREAK_CHARS or ch == " ":
+            dist = abs(running_w - half)
+            if dist < best_distance:
+                best_distance = dist
+                best_pos = i + 1
+
+    if best_pos is None:
+        mid_w = 0.0
+        for i, ch in enumerate(title):
+            mid_w += _char_display_width(ch)
+            if mid_w >= half:
+                best_pos = i + 1
+                break
+
+    first = title[:best_pos].rstrip()
+    rest = title[best_pos:].lstrip()
+    if not rest:
+        return [first]
+    return [first] + smart_split_title(rest, max_width)
+
 
 def set_run_font(run, ea_font=None, latin_font=None, size=None, bold=None):
     """Set font properties on a run, including East Asian font."""
@@ -270,6 +320,8 @@ def generate_document(
     output_path: str,
     preserve_order: bool = False,
     last_page_config: dict | None = None,
+    period_number: str = "",
+    total_period: str = "",
 ):
     """
     Generate the document by modifying the template.
@@ -291,7 +343,7 @@ def generate_document(
         all_articles.sort(key=lambda x: x[1].get("date", date.min))
 
     # ── Step 1: Update cover page text ──
-    _update_cover(doc, start_date, end_date)
+    _update_cover(doc, start_date, end_date, period_number, total_period)
 
     # ── Step 2: Replace TOC entries ──
     _replace_toc_entries(doc, all_articles)
@@ -311,14 +363,18 @@ def generate_document(
     print(f"\nDocument saved to: {output_path}")
 
 
-def _update_cover(doc, start_date: date, end_date: date):
+def _update_cover(doc, start_date: date, end_date: date,
+                   period_number: str = "", total_period: str = ""):
     """Update period info (para 1) and editor date (para 3)."""
-    # Para 1: period text
+    # Para 1: period text — use period numbers if provided, otherwise date range
     p1 = doc.paragraphs[1]
     _clear_paragraph_content(p1)
-    start_str = f"{start_date.month}月{start_date.day}日"
-    end_str = f"{end_date.month}月{end_date.day}日"
-    period_text = f"（{start_date.year}年 {start_str}—{end_str}）"
+    if period_number and total_period:
+        period_text = f"（{start_date.year}年第{period_number}期 总第{total_period}期）"
+    else:
+        start_str = f"{start_date.month}月{start_date.day}日"
+        end_str = f"{end_date.month}月{end_date.day}日"
+        period_text = f"（{start_date.year}年 {start_str}—{end_str}）"
     run = p1.add_run(period_text)
     run.font.bold = True
 
@@ -550,7 +606,10 @@ def _replace_articles(doc, all_articles):
     bookmark_id_counter = 100  # start high to avoid conflicts with template
 
     for art_idx, (_cat, art) in enumerate(all_articles):
-        title_lines = art.get("title_lines", [art.get("title", "")])
+        raw_title_lines = art.get("title_lines", [art.get("title", "")])
+        title_lines = []
+        for tl in raw_title_lines:
+            title_lines.extend(smart_split_title(tl))
         body_paragraphs = art.get("body_paragraphs", [])
         footnote_text = art.get("footnote", "")
         bookmark_name = f"_Toc_Art_{art_idx}"
