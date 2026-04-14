@@ -106,7 +106,7 @@ def get_articles_for_category(
         if not isinstance(title_info, dict):
             continue
 
-        title = title_info.get("text", "").strip()
+        title = normalize_quotes(title_info.get("text", "").strip())
         link = title_info.get("link", "")
         date_str = extra_info.get("text", "") if isinstance(extra_info, dict) else ""
         article_id = item.get("itemId", "")
@@ -150,7 +150,7 @@ def fetch_headline_news(start_date: date, end_date: date) -> list[dict]:
         if not isinstance(item, dict):
             continue
 
-        title = item.get("title", "").strip()
+        title = normalize_quotes(item.get("title", "").strip())
         article_id = str(item.get("itemId", ""))
         date_str = item.get("publishTime", "")
         link = item.get("url", "")
@@ -231,13 +231,13 @@ def extract_source_footnote(content_html: str) -> str:
         pattern = r"((?:新华社|人民日报|光明日报|中新社|中央广播电视总台).{0,10}?\d{1,2}月\d{1,2}日电)"
         match = re.search(pattern, text)
         if match:
-            return match.group(1)
+            return normalize_quotes(match.group(1))
 
         # Also try: "《人民日报》（XXXX年XX月XX日 XX版）"
         pattern2 = r"(《.+?》（\d{4}年\d{1,2}月\d{1,2}日.+?）)"
         match2 = re.search(pattern2, text)
         if match2:
-            return match2.group(1)
+            return normalize_quotes(match2.group(1))
 
         # If no pattern matched but this is the first real content paragraph
         break
@@ -262,7 +262,7 @@ def extract_article_text_paragraphs(content_html: str) -> list[str]:
         # Clean up whitespace but preserve meaningful content
         text = re.sub(r"\s+", " ", text).strip()
         if text:
-            paragraphs.append(text)
+            paragraphs.append(normalize_quotes(text))
 
     return paragraphs
 
@@ -293,7 +293,7 @@ def extract_article_titles(content_html: str) -> list[str]:
         # Check if it contains only strong/bold content
         text = p.get_text(strip=True)
         if text:
-            title_lines.append(text)
+            title_lines.append(normalize_quotes(text))
 
     return title_lines
 
@@ -453,14 +453,14 @@ def scrape_all_articles(
 
                 # Use the detailed title if available, fallback to list title
                 if not article["title_lines"]:
-                    article["title_lines"] = [article["title"]]
+                    article["title_lines"] = [normalize_quotes(article["title"])]
 
                 print(f"    Footnote: {article['footnote'] or '(none)'}")
                 print(f"    Body paragraphs: {len(article['body_paragraphs'])}")
             else:
                 article["detail"] = None
                 article["footnote"] = ""
-                article["title_lines"] = [article["title"]]
+                article["title_lines"] = [normalize_quotes(article["title"])]
                 article["body_paragraphs"] = []
 
             if request_delay > 0:

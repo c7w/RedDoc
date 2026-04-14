@@ -46,6 +46,7 @@ FONT_BODY_EA = "宋体"
 FONT_BODY_LATIN = "Times New Roman"
 SIZE_ARTICLE_TITLE = Pt(15)
 BODY_FIRST_INDENT = Cm(0.85)
+PAGE_FOOTER_TEXTBOX_WIDTH_PT = 18.0
 
 # Title line capacity: ~25 Chinese chars at 15pt within usable width 7483 twips
 TITLE_MAX_DISPLAY_WIDTH = 25
@@ -267,6 +268,86 @@ def _clear_old_footnotes(doc):
     )
 
 
+def _set_style_attr(style: str, key: str, value: str) -> str:
+    """Update or append a CSS-like VML style attribute."""
+    parts = []
+    found = False
+    for part in style.split(";"):
+        part = part.strip()
+        if not part:
+            continue
+        if ":" not in part:
+            parts.append(part)
+            continue
+        attr_key, attr_val = [item.strip() for item in part.split(":", 1)]
+        if attr_key == key:
+            parts.append(f"{key}:{value}")
+            found = True
+        else:
+            parts.append(f"{attr_key}:{attr_val}")
+    if not found:
+        parts.append(f"{key}:{value}")
+    return ";".join(parts) + ";"
+
+
+def _narrow_page_number_footer(doc):
+    """
+    Rewrite PAGE-field footers to use a narrow centered textbox like the
+    expected Office-friendly document, while preserving existing text styling.
+    """
+    ns = {
+        "w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+        "a": "http://schemas.openxmlformats.org/drawingml/2006/main",
+        "wp": "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing",
+        "v": "urn:schemas-microsoft-com:vml",
+        "w10": "urn:schemas-microsoft-com:office:word",
+        "wps": "http://schemas.microsoft.com/office/word/2010/wordprocessingShape",
+    }
+    width_pt = PAGE_FOOTER_TEXTBOX_WIDTH_PT
+    width_emu = str(int(width_pt * 12700))
+
+    for rel in doc.part.rels.values():
+        if "footer" not in rel.reltype.lower():
+            continue
+        footer_part = rel.target_part
+        if b" PAGE " not in footer_part.blob:
+            continue
+
+        footer_xml = etree.fromstring(footer_part.blob)
+
+        for extent in footer_xml.findall(".//wp:extent", ns):
+            extent.set("cx", width_emu)
+
+        for ext in footer_xml.findall(".//a:xfrm/a:ext", ns):
+            ext.set("cx", width_emu)
+
+        for position_h in footer_xml.findall(".//wp:anchor/wp:positionH", ns):
+            position_h.set("relativeFrom", "margin")
+            for child in list(position_h):
+                position_h.remove(child)
+            align = etree.SubElement(position_h, qn("wp:align"))
+            align.text = "center"
+
+        for body_pr in footer_xml.findall(".//wps:bodyPr", ns):
+            body_pr.set("wrap", "square")
+
+        for wrap in footer_xml.findall(".//w10:wrap", ns):
+            wrap.set("anchorx", "margin")
+
+        for shape in footer_xml.findall(".//v:shape", ns):
+            style = shape.get("style", "")
+            style = _set_style_attr(style, "width", f"{width_pt:g}pt")
+            style = _set_style_attr(style, "mso-position-horizontal", "center")
+            style = _set_style_attr(style, "mso-position-horizontal-relative", "margin")
+            shape.set("style", style)
+
+        footer_part._element = parse_xml(
+            etree.tostring(
+                footer_xml, xml_declaration=True, encoding="UTF-8", standalone=True
+            )
+        )
+
+
 # ─────────────────────────────────────────────
 # Last page table update
 # ─────────────────────────────────────────────
@@ -357,6 +438,9 @@ def generate_document(
     # ── Step 5: Update last page table (reviewer, editors, etc.) ──
     if last_page_config:
         _update_last_page_table(doc, last_page_config)
+
+    # ── Step 6: Narrow PAGE footer textbox for Office-compatible rendering ──
+    _narrow_page_number_footer(doc)
 
     # ── Save ──
     doc.save(output_path)

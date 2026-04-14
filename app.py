@@ -18,6 +18,7 @@ from scraper import (
     extract_source_footnote,
     extract_article_titles,
     extract_body_paragraphs,
+    normalize_quotes,
     CATEGORY_DATA_IDS,
     ALL_CATEGORY_NAMES,
 )
@@ -162,7 +163,7 @@ def api_generate():
         detail = fetch_article_detail(article_id)
         art = {
             "id": article_id,
-            "title": art_input["title"],
+            "title": normalize_quotes(art_input["title"]),
             "date": date.fromisoformat(art_input["date"]),
             "date_str": art_input.get("date_str", ""),
             "link": art_input.get("link", ""),
